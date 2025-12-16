@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Instant Quiz Maker</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #eef2f5;
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background-color: #2c3e50;
+            color: white;
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .main-container {
+            display: flex;
+            flex: 1;
+            height: calc(100vh - 60px);
+        }
+        
+        /* LEFT SIDE - EDITOR */
+        .editor-panel {
+            width: 40%;
+            padding: 20px;
+            background: #fff;
+            border-right: 2px solid #ddd;
+            display: flex;
+            flex-direction: column;
+        }
+        textarea {
+            flex: 1;
+            width: 100%;
+            padding: 15px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            resize: none;
+        }
+        .instructions {
+            font-size: 0.85em;
+            color: #666;
+            margin-bottom: 10px;
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .btn-load {
+            margin-top: 15px;
+            padding: 15px;
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        .btn-load:hover { background-color: #219150; }
+
+        /* RIGHT SIDE - QUIZ */
+        .quiz-panel {
+            width: 60%;
+            padding: 30px;
+            overflow-y: auto;
+            background-color: #f4f4f9;
+        }
+        .score-board {
+            position: sticky;
+            top: 0;
+            background: #2980b9;
+            color: white;
+            padding: 10px;
+            text-align: center;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            z-index: 10;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .question-card {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            border-left: 5px solid #2980b9;
+        }
+        .q-text { font-weight: bold; font-size: 1.1em; margin-bottom: 15px; }
+        .options-list { list-style: none; padding: 0; }
+        .option {
+            padding: 10px 15px;
+            margin: 5px 0;
+            border: 1px solid #e0e0e0;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .option:hover { background-color: #f0f7fb; }
+        
+        /* FEEDBACK STATES */
+        .correct-bg { background-color: #d4edda !important; border-color: #c3e6cb !important; color: #155724; }
+        .wrong-bg { background-color: #f8d7da !important; border-color: #f5c6cb !important; color: #721c24; }
+        .feedback-msg { margin-top: 10px; font-weight: bold; display: none; }
+        .disabled { pointer-events: none; opacity: 0.7; }
+
+    </style>
+</head>
+<body>
+
+<header>
+    <div>📝 <strong>Quiz Maker App</strong></div>
+    <div style="font-size: 0.9em;">Copy text from PDF -> Paste in Box -> Click Load</div>
+</header>
+
+<div class="main-container">
+    <!-- LEFT: INPUT -->
+    <div class="editor-panel">
+        <div class="instructions">
+            <strong>Format Guide:</strong><br>
+            1. Question text here?<br>
+            A. Option One<br>
+            B. Option Two<br>
+            Correct: B
+        </div>
+        <textarea id="inputData" placeholder="Paste your questions here...">
+1. Approximately what percentage of body weight does the skin comprise?
+A. 10%
+B. 12%
+C. 16%
+D. 20%
+Correct: C
+
+2. Which layer of the epidermis renders the skin waterproof?
+A. Stratum Germinativum
+B. Stratum Basale
+C. Stratum Corneum
+D. Dermis
+Answer: C
+        </textarea>
+        <button class="btn-load" onclick="parseAndLoad()">⚡ GENERATE QUIZ</button>
+    </div>
+
+    <!-- RIGHT: OUTPUT -->
+    <div class="quiz-panel">
+        <div class="score-board" id="scoreDisplay">Score: 0</div>
+        <div id="quizContainer"></div>
+    </div>
+</div>
+
+<script>
+    let score = 0;
+    let totalQuestions = 0;
+
+    function parseAndLoad() {
+        const rawText = document.getElementById('inputData').value;
+        const container = document.getElementById('quizContainer');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        
+        container.innerHTML = ''; // Clear previous
+        score = 0;
+        totalQuestions = 0;
+        
+        // 1. Split text into blocks based on double newlines or "Number." pattern
+        // This regex looks for "1." "2." at the start of a line to split chunks
+        const chunks = rawText.split(/\n(?=\d+\.)/g);
+        
+        chunks.forEach((chunk, index) => {
+            if (!chunk.trim()) return;
+
+            // Extract Parts
+            const lines = chunk.trim().split('\n');
+            let question = "";
+            let options = [];
+            let correctAnswer = "";
+
+            // Parsing Logic
+            lines.forEach(line => {
+                line = line.trim();
+                // Check if it's the question (Starts with digit)
+                if (line.match(/^\d+\./)) {
+                    question = line;
+                }
+                // Check if it's an option (Starts with A. B. C. D.)
+                else if (line.match(/^[A-Da-d]\./)) {
+                    options.push(line);
+                }
+                // Check if it's the answer key (Starts with Correct: or Answer:)
+                else if (line.match(/^(Correct|Answer):/i)) {
+                    // Extract just the letter (A, B, C, D)
+                    let match = line.match(/^(Correct|Answer):\s*([A-D])/i);
+                    if (match) correctAnswer = match[2].toUpperCase();
+                    // Or sometimes it says "Correct: A. The text"
+                    else {
+                         match = line.match(/^(Correct|Answer):\s*([A-D])\./i);
+                         if(match) correctAnswer = match[2].toUpperCase();
+                    }
+                }
+            });
+
+            if (question && options.length > 0 && correctAnswer) {
+                totalQuestions++;
+                createQuestionCard(index, question, options, correctAnswer, container);
+            }
+        });
+
+        scoreDisplay.innerText = `Score: 0 / ${totalQuestions}`;
+    }
+
+    function createQuestionCard(qIndex, qText, opts, correctKey, container) {
+        const card = document.createElement('div');
+        card.className = 'question-card';
+
+        const title = document.createElement('div');
+        title.className = 'q-text';
+        title.innerText = qText;
+        card.appendChild(title);
+
+        const ul = document.createElement('ul');
+        ul.className = 'options-list';
+        ul.id = `q-${qIndex}`;
+
+        const feedback = document.createElement('div');
+        feedback.className = 'feedback-msg';
+        feedback.id = `fb-${qIndex}`;
+
+        opts.forEach(optText => {
+            const letter = optText.charAt(0).toUpperCase(); // 'A', 'B', etc.
+            const li = document.createElement('li');
+            li.className = 'option';
+            li.innerText = optText;
+            
+            li.onclick = () => {
+                // Disable further clicks
+                ul.classList.add('disabled');
+                
+                if (letter === correctKey) {
+                    li.classList.add('correct-bg');
+                    feedback.innerText = "✅ Correct!";
+                    feedback.style.color = "#155724";
+                    score++;
+                } else {
+                    li.classList.add('wrong-bg');
+                    feedback.innerText = `❌ Wrong! The correct answer was ${correctKey}`;
+                    feedback.style.color = "#721c24";
+                    
+                    // Highlight the correct one
+                    Array.from(ul.children).forEach(child => {
+                        if (child.innerText.startsWith(correctKey + '.')) {
+                            child.classList.add('correct-bg');
+                        }
+                    });
+                }
+                feedback.style.display = 'block';
+                document.getElementById('scoreDisplay').innerText = `Score: ${score} / ${totalQuestions}`;
+            };
+            
+            ul.appendChild(li);
+        });
+
+        card.appendChild(ul);
+        card.appendChild(feedback);
+        container.appendChild(card);
+    }
+
+    // Auto load the example on startup
+    window.onload = parseAndLoad;
+</script>
+
+</body>
+</html>
